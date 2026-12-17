@@ -34,5 +34,5 @@ for src in "$source_dir"/*/; do
 done
 
 echo
- echo "Done. Installed $count skill(s)."
+echo "Done. Installed $count skill(s)."
 echo "Open a new DeepSeek Harness session so the skill catalog is rescanned."
