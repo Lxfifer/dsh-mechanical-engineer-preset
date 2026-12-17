@@ -1,0 +1,12 @@
+{
+  "name": "@local/dsh-mechanical-engineer-preset",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mechanical design engineer agent preset for DSH: design, sizing, verification, CAD, drawing review, DFM/DFA and standards",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
