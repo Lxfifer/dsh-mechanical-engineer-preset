@@ -1,0 +1,106 @@
+name: Vendor selected BaratiLab skills
+
+on:
+  push:
+    paths:
+      - .github/workflows/sync-upstream-skills.yml
+
+permissions:
+  contents: write
+
+jobs:
+  vendor-skills:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract pinned upstream skills and apply documented patch
+        env:
+          UPSTREAM_COMMIT: 119b1a946e2ea43784f5d045057b59757a1a7dd1
+        run: |
+          python3 - <<'PY'
+          import io
+          import os
+          import shutil
+          import tarfile
+          import urllib.request
+          from pathlib import Path
+
+          commit = os.environ["UPSTREAM_COMMIT"]
+          names = [
+              "design-review-package",
+              "dfm-review",
+              "drawing-gdt-review",
+              "engineering-calc-report",
+              "linkage-synthesis",
+              "machine-element-sizing",
+              "material-selection",
+              "mechanical-teardown",
+              "parametric-part-cad",
+              "quick-fea",
+              "sketch-to-cad",
+              "thermal-fluids-calc",
+              "tolerance-stackup",
+          ]
+          url = f"https://github.com/BaratiLab/mechanical-engineering-skills/archive/{commit}.tar.gz"
+          req = urllib.request.Request(url, headers={"User-Agent": "dsh-mechanical-engineer-preset-vendor"})
+          data = urllib.request.urlopen(req, timeout=90).read()
+
+          dest = Path("skills")
+          dest.mkdir(exist_ok=True)
+
+          with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+              members = tf.getmembers()
+              root = members[0].name.split("/", 1)[0]
+              license_bytes = None
+              for m in members:
+                  parts = m.name.split("/")
+                  if len(parts) == 2 and parts[1] == "LICENSE" and m.isfile():
+                      license_bytes = tf.extractfile(m).read()
+              assert license_bytes is not None, "upstream LICENSE not found"
+
+              for name in names:
+                  target = dest / name
+                  if target.exists():
+                      shutil.rmtree(target)
+                  prefix = f"{root}/skills/{name}/"
+                  count = 0
+                  for m in members:
+                      if not m.isfile() or not m.name.startswith(prefix):
+                          continue
+                      rel = Path(m.name[len(prefix):])
+                      if rel.is_absolute() or ".." in rel.parts:
+                          raise RuntimeError(f"unsafe tar path: {m.name}")
+                      out = target / rel
+                      out.parent.mkdir(parents=True, exist_ok=True)
+                      with tf.extractfile(m) as src:
+                          out.write_bytes(src.read())
+                      count += 1
+                  assert count > 0, f"no files extracted for {name}"
+                  (target / "LICENSE").write_bytes(license_bytes)
+                  print(f"vendored {name}: {count} upstream files + LICENSE")
+
+          p = dest / "engineering-calc-report" / "scripts" / "calc_template.py"
+          s = p.read_text(encoding="utf-8")
+          old1 = 'json.dump(out, open("calc_steps.json", "w"), indent=2)'
+          new1 = 'json.dump(out, open("calc_steps.json", "w", encoding="utf-8"), indent=2)'
+          old2 = 'with open("calc_steps.md", "w") as f:'
+          new2 = 'with open("calc_steps.md", "w", encoding="utf-8") as f:'
+          assert s.count(old1) == 1 and s.count(old2) == 1, "unexpected upstream calc_template.py"
+          s = s.replace(old1, new1).replace(old2, new2)
+          p.write_text(s, encoding="utf-8", newline="")
+          print("patched calc_template.py: explicit UTF-8 on JSON and Markdown writes")
+          PY
+
+      - name: Commit vendored skills
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add skills
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Vendor selected BaratiLab skills at 119b1a94"
+            git push
+          fi
