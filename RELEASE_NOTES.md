@@ -7,7 +7,7 @@
 ### 新增
 
 - **安装与自检**
-  - `scripts/install.ps1` / `scripts/install.sh`：统一检查/安装器，可选 `--check-only` / `-CheckOnly`、`--skills-only` / `-SkillsOnly`、`--install-deps` / `-InstallDeps`；目标目录存在时按 `*.bak-<时间戳>` 备份，支持 `-Destination`/`--destination`、`-VenvPath`/`--venv`，不自动修改 DSH profile、MCP 或 PATH。
+  - `scripts/install.ps1` / `scripts/install.sh`：统一检查/安装器，可选 `--check-only` / `-CheckOnly`、`--skills-only` / `-SkillsOnly`、`--install-deps` / `-InstallDeps`；目标目录存在时把旧版移到扫描目录之外的 `<目标父目录>/skill-backups/<时间戳>/*.bak-<时间戳>`，避免 DSH 重复发现旧技能；支持 `-Destination`/`--destination`、`-VenvPath`/`--venv`，不自动修改 DSH profile、MCP 或 PATH。
   - 旧 `scripts/install-skills.*` 保留为调用新安装器的兼容 wrapper。
   - `scripts/doctor.py`：只读环境自检（`--json` 可选），区分 PASS/WARN/SKIP/FAIL。
   - `scripts/validate_repo.py`：离线仓库完整性、技能 frontmatter、requirements、安装器安全静态检查与文档/版本一致性校验。
@@ -15,7 +15,7 @@
   - `requirements/` 分组：`core.txt`、`thermal.txt`、`cad.txt`、`fea.txt`、`dev.txt`、`windows-cad.txt`（独立 venv 的可选 MCP）。
   - `AGENTS.md.example`：项目级 CAD 版本、单位、标准轨道、材料库、安全关键等级与禁止自动执行操作模板。
 - **回归测试与 CI**
-  - `tests/test_calculators.py`（20 项）与 `tests/test_repo.py`（2 项）：输入边界、状态元数据、`--project-code` 拒绝非 screening 项目标准、UTF-8 输出、import 无副作用、FEA 网格前参数预检、仓库校验器与 doctor JSON。
+  - `tests/test_calculators.py`（20 项）、`tests/test_repo.py`（2 项）与 `tests/test_installers.py`（PowerShell/Git Bash 各 1 项，Windows 共 24 项、Ubuntu 23 项）：输入边界、状态元数据、`--project-code` 拒绝非 screening 项目标准、UTF-8 输出、import 无副作用、FEA 网格前参数预检、仓库校验器、doctor JSON、重复安装时备份不落入技能扫描根目录。
   - `.github/workflows/ci.yml`：Ubuntu + Windows × Python 3.10/3.11/3.12，离线安装 `requirements/thermal.txt`（含 core 与 CoolProp）后运行校验器、全部单测与 doctor；不启动商业 CAD/MCP。
   - `.gitignore` 排除缓存、venv 与临时产物。
 
@@ -36,8 +36,8 @@
 
 ### 本地验证摘要（作者环境，非认证）
 
-- Windows + Python 3.11.7（venv-mech，已装 core/thermal/cad/fea 主要依赖）：`python -m unittest discover -s tests -v` 共 22 项通过；`scripts/validate_repo.py` 0 error；`doctor.py` PASS=21 / WARN=3 / SKIP=3 / FAIL=0（WARN 为 reportlab/openpyxl/win32com 未装，SKIP 为 pydantic 与未设置的 CAD 环境）。
-- PowerShell `install.ps1` 与 Git Bash `install.sh` 在临时目录验证 checker、14/14 安装与重复安装 14 个备份；未在作者机器上整组运行 `-InstallDeps`。
+- Windows + Python 3.11.7（venv-mech，已装 core/thermal/cad/fea 主要依赖）：`python -m unittest discover -s tests -v` 共 24 项通过；`scripts/validate_repo.py` 0 error；`doctor.py` PASS=21 / WARN=3 / SKIP=3 / FAIL=0（WARN 为 reportlab/openpyxl/win32com 未装，SKIP 为 pydantic 与未设置的 CAD 环境）。
+- PowerShell `install.ps1` 与 Git Bash `install.sh` 在临时目录验证 checker、14/14 安装与重复安装 14 个备份，备份位于技能扫描目录外；`tests/test_installers.py` 已自动覆盖该行为；未在作者机器上整组运行 `-InstallDeps`。
 - 既有 v1.0.0 实测保留：DSH 预设可选可应答；SolidWorks 2026 SP0.0 + solidworks-mcp 0.22.0 selftest 15/15；AutoCAD 2021 + autocad-mcp-pro 1.8.1 实时 COM 与无界面 DXF 基本烟测通过。
 
 ### 已知限制与未做

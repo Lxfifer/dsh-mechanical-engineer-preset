@@ -151,7 +151,7 @@ cd dsh-mechanical-engineer-preset
 
 ### 第 2 步：安装 14 个技能与计算环境
 
-统一安装器 `scripts/install.ps1` / `scripts/install.sh` 只做三件事：检查 Python 与仓库结构；把 14 个技能复制到 `~/.dsh/skills`（目标已存在时先改名为 `*.bak-<时间戳>` 备份，不覆盖旧版本）；按需创建 `~/.dsh/cad-tools/venv-mech` 并安装所选依赖。**它从不自动修改 DSH profile、MCP 或系统 PATH**。
+统一安装器 `scripts/install.ps1` / `scripts/install.sh` 只做三件事：检查 Python 与仓库结构；把 14 个技能复制到 `~/.dsh/skills`（目标已存在时，把旧目录移到技能扫描目录之外的 `~/.dsh/skill-backups/<时间戳>/`，备份名为 `*.bak-<时间戳>`，不覆盖旧版本）；按需创建 `~/.dsh/cad-tools/venv-mech` 并安装所选依赖。**它从不自动修改 DSH profile、MCP 或系统 PATH**。
 
 **Windows PowerShell（推荐）：**
 
@@ -321,8 +321,8 @@ servers:
 - **DSH 预设**：bundle 安装返回 `applied`，`preset-mechanical-engineer` 进入 active；在 DSH GUI 新建会话→模式选择器出现 **机械设计工程师**→选中后发送角色自检，回复明确以“机械设计工程师辅助角色、按 G0–G6 推进、生产发布与安全关键结论须合格工程师签核”作答。
 - **SolidWorks 2026 SP0.0 + solidworks-mcp 0.22.0**：`--selftest` 15/15 PASS（真实 COM 调用）。覆盖新建零件、草图拉伸、深度修改、通孔、盲孔、圆角、旋转体、异型孔向导、螺纹、材料、镜像、刻字、删特征、STL/STEP 导出与回读、新建装配。结论仅限核心建模/测量/导出，不代表复杂装配、出图、运动、仿真已全面验收。
 - **AutoCAD 2021 + autocad-mcp-pro 1.8.1**：实时 COM 路径可新建图形、创建直线/圆、保存 DWG；无界面 ezdxf 路径可创建实体并保存 DXF，不能导出 DWG，默认单位为米并已验证通过 `drawing_settings` 设为毫米。
-- **计算技能（v1.1.0 本地复测）**：`scripts/doctor.py` 返回 PASS=21 / WARN=3 / SKIP=3 / FAIL=0（WARN 仅 reportlab、openpyxl、win32com 可选包未装；SKIP pydantic 与未设置的商业 CAD 环境）；`unittest` 的 22 项测试在作者 Python 3.11.7 全部通过（测试覆盖见上表；最终以你本机运行输出为准）。螺栓校核、尺寸链、材料筛选、CoolProp 物性、热流、线性 FEA 板、FMEA、拆解模板、CadQuery 参数化零件、计算书与平面连杆综合的既有冒烟记录保留。
-- **安装器验证**：Windows PowerShell（`powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`）在临时目录验证 CheckOnly、安装 14/14、重复安装备份 14 个旧目录；Git Bash 下 `scripts/install.sh` 通过 `bash -n`，以 `--python /c/python/python.exe` 验证 CheckOnly 与临时目录安装 14/14、重复安装备份 14。没有在作者电脑上实际运行 `-InstallDeps` 全组安装（依赖包已分别验证可导入），请首次运行时以安装器输出为准。
+- **计算技能（v1.1.0 本地复测）**：`scripts/doctor.py` 返回 PASS=21 / WARN=3 / SKIP=3 / FAIL=0（WARN 仅 reportlab、openpyxl、win32com 可选包未装；SKIP pydantic 与未设置的商业 CAD 环境）；`unittest` 的 24 项测试在作者 Windows/Python 3.11.7 全部通过（其中安装器回归 2 项；Ubuntu CI 无 PowerShell 时跳过 1 项，为 23 项；测试覆盖见上表；最终以你本机运行输出为准）。螺栓校核、尺寸链、材料筛选、CoolProp 物性、热流、线性 FEA 板、FMEA、拆解模板、CadQuery 参数化零件、计算书与平面连杆综合的既有冒烟记录保留。
+- **安装器验证**：Windows PowerShell（`powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`）与 Git Bash（`scripts/install.sh`）分别以临时目标目录验证 CheckOnly、首次安装 14/14、第二次安装后技能根目录仍只有 14 个新版目录（旧版 14 个目录位于同级 `skill-backups/<时间戳>/`，不在 DSH 扫描范围内）。`tests/test_installers.py` 将这两条重复安装路径纳入回归。没有在作者电脑上实际运行 `-InstallDeps` 全组安装（依赖包已分别验证可导入），请首次运行时以安装器输出为准。
 - **v1.1.0 兼容性补丁**：以下 6 个上游计算类技能做了输入校验、状态元数据、数值边界与 UTF-8 输出加固：`machine-element-sizing`、`tolerance-stackup`、`material-selection`、`quick-fea`、`thermal-fluids-calc`、`engineering-calc-report`（其中 `calc_template.py` 还加了 import 无副作用与 `--out-dir`）。其余 7 个上游技能内容与上游一致。自研总控技能新增 `references/software-verification.md` 并更新 `G0–G6` 表述、版本说明与标准边界。详见 `THIRD_PARTY_NOTICES.md`。
 - **上游归档**：BaratiLab/mechanical-engineering-skills 的 `main` 为 commit `119b1a946e2ea43784f5d045057b59757a1a7dd1`（2026-11-03）；上游 MIT 许可证见 `third_party/mechanical-engineering-skills-LICENSE.txt`。
 - **未验证 / 已知限制**：DSH 动态工具在某些会话可能受 `auto-review: the pending native tool schema is missing or ambiguous` 影响；复杂 SolidWorks 装配/出图/运动/仿真、其他版本 SolidWorks/AutoCAD 兼容性、全部 GB/T 条款的年号/原文现行性未逐一核验；AutoCAD MCP 没有 GB/T 模板；CI 覆盖 Linux/Windows 与 Python 3.10–3.12 的 thermal+core 环境，首次运行结果与后续状态以 GitHub Actions 页面为准。使用前请自己复测。
@@ -346,7 +346,7 @@ servers:
 
 - **DSH 配置**：如果配置了 undo 快照，可在改错后 `undo_list` → `undo_restore(mode="id", snapshot_id="...")` 回滚。快照只回滚配置/插件，不触碰 CAD 文件。
 - **卸载预设**：在 DSH 插件管理里停用/移除 `@local/dsh-mechanical-engineer-preset`（或恢复安装前快照），然后重启 DSH。
-- **卸载技能**：删除 `%USERPROFILE%\.dsh\skills\` 下对应的 14 个目录即可；`install.ps1` / `install.sh`（以及旧 wrapper）生成的 `*.bak-<时间戳>` 是你原先的版本，可按需恢复。安装器不会删除备份，也不会改动 MCP 配置。
+- **卸载技能**：删除 `%USERPROFILE%\.dsh\skills\` 下对应的 14 个目录即可；`install.ps1` / `install.sh`（以及旧 wrapper）升级前把旧版本备份在 `%USERPROFILE%\.dsh\skill-backups\<时间戳>\*.bak-<时间戳>`，可按需恢复。备份刻意放在技能扫描目录之外，避免 DSH 把旧版也当成可加载技能；安装器不会删除备份，也不会改动 MCP 配置。
 
 ---
 

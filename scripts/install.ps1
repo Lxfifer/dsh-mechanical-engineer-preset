@@ -2,10 +2,11 @@
 .SYNOPSIS
     Safe Windows installer/checker for the DSH mechanical design preset and its skills.
 .DESCRIPTION
-    Copies the 14 bundled skills into the user's DSH skills directory, backing up
-    existing folders as <name>.bak-<timestamp>. It never edits DSH profile config
-    or MCP servers automatically. The bundle itself must be registered from DSH
-    (for example with plugin_manager install_bundle <repo path>).
+    Copies the 14 bundled skills into the user's DSH skills directory. Existing
+    folders are moved to <destination parent>\skill-backups\<timestamp>\ as
+    <name>.bak-<timestamp>, outside the scanned skills directory. It never edits
+    DSH profile config or MCP servers automatically. The bundle itself must be
+    registered from DSH (for example with plugin_manager install_bundle <repo path>).
 .PARAMETER Destination
     Skills directory. Default: $HOME\.dsh\skills
 .PARAMETER CheckOnly
@@ -133,6 +134,8 @@ if ($destRoot -eq $src) { throw "Destination must not be the repository's source
 New-Item -ItemType Directory -Force -Path $destRoot | Out-Null
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $installed = 0
+$backupRoot = Join-Path (Join-Path (Split-Path -Parent $destRoot) "skill-backups") $stamp
+$backups = 0
 Write-Host "Source:      $src"
 Write-Host "Destination: $destRoot"
 
@@ -141,10 +144,14 @@ foreach ($name in $expectedSkills) {
     $target = Join-Path $destRoot $name
     $backup = $null
     if (Test-Path -LiteralPath $target) {
-        $backup = Join-Path $destRoot ($name + ".bak-" + $stamp)
+        if (-not (Test-Path -LiteralPath $backupRoot -PathType Container)) {
+            New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
+        }
+        $backup = Join-Path $backupRoot ($name + ".bak-" + $stamp)
         $n = 1
-        while (Test-Path -LiteralPath $backup) { $backup = Join-Path $destRoot ($name + ".bak-" + $stamp + "-" + $n); $n++ }
+        while (Test-Path -LiteralPath $backup) { $backup = Join-Path $backupRoot ($name + ".bak-" + $stamp + "-" + $n); $n++ }
         Move-Item -LiteralPath $target -Destination $backup
+        $backups++
         Write-Host "Backup  $name -> $(Split-Path -Leaf $backup)"
     }
     try {
@@ -160,6 +167,7 @@ foreach ($name in $expectedSkills) {
 }
 Write-Host ""
 Write-Host "[OK] Installed $installed/$($expectedSkills.Count) skills to $destRoot"
+if ($backups -gt 0) { Write-Host "Backups: $backups old skill folder(s) moved to $backupRoot (outside the skills directory)" }
 if (-not $SkillsOnly) {
     Write-Host "Bundle: in DSH use plugin_manager action=install_bundle target=`"$repoRoot`""
     Write-Host "        (or DSH local bundle UI), then restart/open a NEW session and select the mechanical-engineer preset."

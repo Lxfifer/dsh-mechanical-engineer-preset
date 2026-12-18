@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Safe installer/checker for Linux, macOS and Git Bash on Windows.
-# Copies the 14 skills into ~/.dsh/skills with timestamped backups. It NEVER edits
-# DSH profile config or MCP servers. Register the bundle from DSH separately.
+# Copies the 14 skills into ~/.dsh/skills. Existing folders are moved outside the
+# scanned skills directory to <destination parent>/skill-backups/<timestamp>/.
+# It NEVER edits DSH profile config or MCP servers. Register the bundle from DSH separately.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -114,6 +115,8 @@ mkdir -p "$dest"
 dest_abs="$(cd "$dest" && pwd)"
 [ "$dest_abs" != "$src_abs" ] || { echo "Destination must not be the repository's source skills directory." >&2; exit 1; }
 stamp="$(date +%Y%m%d-%H%M%S)"
+backup_root="$(dirname "$dest_abs")/skill-backups/$stamp"
+backups=0
 echo "Source:      $src_abs"
 echo "Destination: $dest_abs"
 count=0
@@ -121,10 +124,12 @@ for name in $expected; do
   target="$dest_abs/$name"
   backup=""
   if [ -e "$target" ]; then
-    backup="$dest_abs/$name.bak-$stamp"
+    mkdir -p "$backup_root"
+    backup="$backup_root/$name.bak-$stamp"
     n=1
-    while [ -e "$backup" ]; do backup="$dest_abs/$name.bak-$stamp-$n"; n=$((n+1)); done
+    while [ -e "$backup" ]; do backup="$backup_root/$name.bak-$stamp-$n"; n=$((n+1)); done
     mv "$target" "$backup"
+    backups=$((backups+1))
     echo "Backup  $name -> $(basename "$backup")"
   fi
   if cp -R "$src_abs/$name" "$target"; then
@@ -136,6 +141,7 @@ for name in $expected; do
 done
 echo
 echo "[OK] Installed $count/14 skills to $dest_abs"
+if [ "$backups" -gt 0 ]; then echo "Backups: $backups old skill folder(s) moved to $backup_root (outside the skills directory)"; fi
 if [ "$skills_only" -eq 0 ]; then
   echo "Bundle: in DSH use plugin_manager action=install_bundle target=\"$repo_root\""
   echo "        (or DSH local bundle UI), then restart/open a NEW session and select 机械设计工程师."
