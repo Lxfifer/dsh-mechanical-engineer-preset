@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install core Python dependencies (no commercial CAD required)
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements/core.txt
+      - name: Validate preset repository structure
+        run: python scripts/validate_repo.py
+      - name: Run deterministic calculator tests
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+          MPLBACKEND: Agg
+        run: python -m unittest discover -s tests -v
+      - name: Check environment doctor (informational)
+        run: python scripts/doctor.py
+
+  # Commercial CAD (SolidWorks/AutoCAD) MCP runs are intentionally NOT in CI:
+  # they need licensed desktop software on a Windows machine. Those workflows
+  # are validated locally and documented in README.md; tests here are offline.

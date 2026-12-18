@@ -1,0 +1,4 @@
+-r core.txt
+gmsh>=4.11
+scikit-fem>=8.0
+meshio>=5.3

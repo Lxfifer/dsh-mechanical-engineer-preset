@@ -1,196 +1,143 @@
 # Validation gates and engineering sign-off
 
-Use these gates on every design. Mark each item **PASS / FAIL / N/A / NOT VERIFIED** and
-keep the evidence (file, script output, drawing sheet/view, standard clause). An
-unverified item is not a pass. "N/A" needs a one-line reason.
+对每个设计按 G0–G6 推进（可按任务裁剪，但不得跳过适用门禁）。每项标记 **PASS / FAIL / N/A / NOT VERIFIED**，并保存证据（文件、脚本输出、图纸页/视图、标准条款、测试记录）。未验证 ≠ PASS；N/A 必须给一句理由。**计算阶段 G2 先于正式 CAD 阶段 G3；G3 发现实际约束不成立时退回 G2 重算，再更新 G3。**
 
-## Gate 0 — Design brief frozen
+## Gate 0 — 需求冻结 / Design brief
 
-- [ ] Function, duty cycle, environment and life are written down.
-- [ ] Load cases include magnitude, direction, application point, frequency/duration
-      and shock/vibration source; units stated.
-- [ ] Interfaces: mating parts, bolt pattern, datum scheme, space envelope, assembly
-      direction, adjustment/assembly access.
-- [ ] Material and manufacturing process candidates are listed, with batch size and
-      critical quality characteristics.
-- [ ] Standard track is explicit: GB/T + exact standard list / ISO / ASME / mixed.
-- [ ] Acceptance values (safety factor, allowable stress/deflection, life, precision)
-      have a source or are tagged as pending approval.
-- [ ] Missing critical inputs are listed as questions; assumptions have IDs, owners
-      and verification actions.
+- [ ] 功能、占空比、环境、寿命已写明。
+- [ ] 载荷工况含大小、方向、作用点、频率/时长、冲击振动来源；单位明确。
+- [ ] 接口：配合件、螺栓布局、基准、包络、装配方向与可达性。
+- [ ] 材料与工艺候选、批量、关键质量特性（CTQ）。
+- [ ] 标准轨道明确：GB/T + 精确标准清单 / ISO / ASME / 客户混合体系。
+- [ ] 验收值（安全系数、许用应力/变形、寿命、精度）有来源或标“待批准假设”。
+- [ ] 缺失关键输入列为问题；编号假设 A1… 有责任人、影响与验证动作。
 
-**Stop rule:** no sizing or "production-ready" drawing while load, boundary or
-acceptance basis is unknown. Prototype/concept work may continue only with clearly
-labelled assumptions.
+**Stop rule:** 载荷、边界或验收依据未知时不得做正式选型定尺或宣称“可生产图纸”；概念/样机可继续但必须显式标假设。
 
-## Gate 1 — Concept and mechanism
+## Gate 1 — 方案与机构
 
-- [ ] Required motion/trajectory and practical constraints are stated.
-- [ ] linkage-synthesis output is validated (`topology_valid`, `kinematic_valid`) and
-  checked for branch defects; results are treated as synthesis seeds.
-- [ ] Practicality metrics reviewed: link-length ratio, pivot/separation clearances,
-  joint forces, transmission angle, singularity, interference, gravity/friction/
-  backlash/compliance ignored by the rigid planar model.
-- [ ] Material shortlist records the performance index, constraints, candidate values
-  and data source; supplier/standard property data replacement list created.
-- [ ] Sketch/photo reconstruction has a confidence per dimension and user confirmation
-  for low-confidence or scaled dimensions.
+- [ ] 运动/轨迹/功能要求与约束明确；运动简图、自由度、原动件与传动链已画。
+- [ ] `linkage-synthesis` 输出若使用：验证 `topology_valid`、`kinematic_valid` 与分支/缺陷；只作综合种子。
+- [ ] 实用性指标：杆长比、铰点/分离间隙、铰接力、传动角、死点/奇异、干涉；明确刚杆平面模型忽略的重力/摩擦/间隙/柔性/动力学并安排后续验证。
+- [ ] 至少两个可行概念 + 加权权衡矩阵（权重来源、推荐/被弃理由）；识别关键失效模式并做方案级 DFMEA。
+- [ ] `material-selection` 初选记录指数、约束、候选值、数据来源和替换供应商/标准数据的清单；仅典型值不用于最终定尺。
+- [ ] `sketch-to-cad` 重建：每维有置信度；低置信/缩放推得尺寸经用户确认后才作正式尺寸。
+- [ ] 方案包含失效预判与防呆：过载/断电断气/限位失效/误装/维护错误等；高风险项有下一阶段验证计划。
 
-## Gate 2 — CAD model
+## Gate 2 — 详细设计计算与选型校核（先算后画）
 
-### SolidWorks route
-- [ ] Active document, units and SolidWorks version verified with get_status.
-- [ ] Work performed on a new part or an approved copy; existing production files
-  untouched (list checked files).
-- [ ] Every sketch/feature fully defined as intended; critical dimensions visible in
-  list_dimensions; rebuild errors are zero (or explicitly reported).
-- [ ] Mass properties, bounding box and material match hand estimate within a stated
-  tolerance; if not, find why before continuing.
-- [ ] Exported STEP/STL re-imported or previewed; geometry to boundary edges is intact.
-- [ ] Assembly: component names, mates, DOF and motion range recorded; interference
-  check run at multiple positions; remaining freedom or collision reported.
-- [ ] File saved under project folder with revision suffix, not over user's original.
+### 通用要求
+- [ ] 每个关键件有受力/运动简图、计算模型、载荷/工况输入与来源；列出公式、准则、安全系数定义（对屈服/疲劳/总体破坏）、单位、假设与适用域。
+- [ ] 脚本/手算实际执行并留结果文件；先解析/规范手算，再按需数值验证；独立校验（量纲、极限情况、数量级、反力平衡）已做。
+- [ ] 采用项目指定的标准体系；若 `design_code` 与项目不一致，结论必须是 `NOT VERIFIED: current method is not the specified project design code`，不得只显示 PASS。
+- [ ] 结果带证据成熟度 L0 估算 / L1 解析 / L2 数值验证 / L3 实验 / L4 工程批准；AI 不能自行给 L4。
+- [ ] 未计算项列出原因、风险与验证计划；不得用“经验差不多”冒称通过。
 
-### AutoCAD / 2D route
-- [ ] Units set explicitly to millimetres (not default metres/inches); check INSUNITS
-  and dimension style.
-- [ ] GB/T vs ISO/ASME template confirmed; title block, sheet size, projection symbol,
-  layers, text style, dimension style, arrowheads, line widths match intended standard.
-- [ ] Tools discovered via search_tools → describe_tool → call_tool; schema checked.
-- [ ] DWG saved through AutoCAD COM; DXF-only output from ezdxf backend clearly labelled.
-- [ ] Entities listed back (entity_list/drawing_info) and compared with expected counts.
+### Machine elements（`machine-element-sizing` / `me_sizing.py`）
+- [ ] 输入：静/交变/平均/峰值载荷、几何、材料牌号与状态、表面、缺口系数、可靠性、寿命、工况。
+- [ ] 每个工具默认（预紧比、载荷系数、电极/焊丝、效率、摩擦、材料值）经接受并说明理由，或显式替换；所有输入在有效域内，越界/负值/非有限值应报错而非夹紧。
+- [ ] 结果展示各判据安全系数并与明确目标比较：屈服、极限、疲劳、接触、屈曲、刚度等适用项。
+- [ ] 螺栓：预紧/拧紧方法、嵌入/松弛、分离、疲劳、螺纹啮合长度、垫圈/螺母适配已核。
+- [ ] 轴：疲劳应力集中、屈服、刚度/临界转速（必要项）、键槽削弱已核。
+- [ ] 轴承：基本额定 L10 与静安全、润滑、极限转速、不对中、安装及调整系数（a1、温度、可靠性等由输入决定，默认不是万能）；厂家样本最终复核。
+- [ ] 弹簧：剪切修正应力、并圈/压并高度、屈曲、疲劳、共振与标准系列/目录复核。
+- [ ] 焊缝：有效喉厚、焊缝长度/方向、母材与焊缝金属强度来源；**E60–E120 为 AWS 筛选假定，不能直接等同 GB/T 5117/5118 焊条或 GB/T 8110 焊丝**；GB/T 工程须由有资质人员按适用规范/焊接工艺（WPS/PQR）复核，转化为 `NOT VERIFIED`；静角焊缝不涵盖焊缝疲劳。
+- [ ] 齿轮：Lewis 为筛选；模数、齿数、齿宽、硬度、精度等级最终须按 **GB/T 3480 / ISO 6336** 由设计者做接触/弯曲强度等评级；不得只凭 Lewis 通过就定版。
 
-### CadQuery route
-- [ ] Script parameters at top with units; no magic numbers inside geometry calls
-  unless justified.
-- [ ] STEP/STL/preview produced; volume/mass compared with analytic estimate; STL not
-  used for precision tolerance decisions.
-- [ ] Limitations (no feature tree interoperability, tolerance representation) stated.
+### Tolerance stack-up（`tolerance-stackup`）
+- [ ] CSV 链来自图纸尺寸/GD&T；闭环符号、封闭环、方向、名义尺寸独立核对。
+- [ ] 直径—半径换算、最大实体补偿、几何公差、热膨胀纳入（或明示排除原因）。
+- [ ] **最坏情况（WC）通过才可图纸发布**；RSS/Monte Carlo 仅作受控过程能力估计，须写明分布/Cpk/ppm 假设；MC 超拒收率目标触发收紧或设计变更（示例阈值需按项目设定，不把 2700 ppm 当通用规范）。
+- [ ] 找到主导贡献者；改进可在工艺能力/成本内实现。
 
-## Gate 3 — Calculations and dimensioning
+### Quick FEA（`quick-fea`，筛选级）
+- [ ] 几何来自发布候选 CAD 的 STEP（或记录清楚简化）。
+- [ ] E、ν、许用来自项目数据；单位一致。
+- [ ] 网格质量（长宽比、Jacobian、圆角/孔局部细化）检查。
+- [ ] 边界/载荷反映真实接口；反力平衡误差 <1%。
+- [ ] 网格收敛：尺寸减半时位移变化 <2%、p99 von Mises 变化 <5%；尖锐内角应力奇异不算收敛且不得用于通过判定。
+- [ ] 独立手算在 ~15% 内一致；否则解释差异或不用该结果。
+- [ ] 变形远小于厚度（线弹性适用）；否则改非线性分析，不发布线性结果作通过。
+- [ ] 按许用评估裕量；列遗漏物理（接触、预紧、塑性、残余应力、动力学、蠕变、疲劳、屈曲、热、各向异性等）。疲劳、冲击、裂纹、腐蚀与寿命另行判定；模态频率仅为筛选。
 
-### Machine elements
-- [ ] Inputs: loads (static, alternating, mean, peak), geometry, material grade and
-  condition, surface finish, notch/geometry factors, reliability, life, duty cycle.
-- [ ] Every tool-selected default (factor, electrode, efficiency, friction, material
-  property) either accepted with justification or replaced.
-- [ ] Result shows criterion-specific safety factor and compares with the stated target:
-  yield, ultimate, fatigue, bearing/contact, buckling, stiffness etc. as relevant.
-- [ ] Bolt preload/embedding/tightening method checked; joint separation and bolt
-  fatigue checked; thread engagement and washer/nut suitability checked.
-- [ ] Shaft: fatigue stress concentrations, yield check, deflection/critical speed if
-  required; key/keyway weakening included.
-- [ ] Bearing: basic L10 and static safety; lubrication, speed limit, misalignment,
-  mounting and adjusted life factors reviewed by the designer.
-- [ ] Spring: shear corrected stress, solid height, buckling, fatigue, resonance;
-  standard spring series/catalog verification.
-- [ ] Weld: effective throat, weld length, load direction, parent metal and weld-metal
-  strength, electrode conversion to GB/T, WPS/PQR and inspection requirement; fatigue
-  of welds is not covered by a static fillet check.
-- [ ] Gear: Lewis screen only; module, teeth, face width, surface hardness and
-  manufacturing accuracy feed a formal ISO 6336/GB/T 3480 rating by a designer.
+### Thermal/fluids（`thermal-fluids-calc`）
+- [ ] 流态（层流/湍流、单相/两相）、物性有效范围写明；偏离有效范围应报错/NOT VERIFIED。
+- [ ] 能量守恒与关联式/ε-NTU 极限已核对；物性来源与温度/压力一致。
+- [ ] 污垢、压力等级、材料兼容、腐蚀/冲蚀与项目规范由责任工程师复核。
 
-### Tolerance stack-up
-- [ ] Chain CSV built from drawing dimensions/GD&T; loop sign convention, closing gap,
-      direction and nominal sizes documented and independently checked.
-- [ ] Diameter-to-radial conversion, MMC bonus, geometric tolerances and thermal
-      expansion included where applicable (or explicitly excluded with reason).
-- [ ] Worst-case passes for drawing release. RSS/Monte Carlo reported only as process-
-      capability estimates with stated distributions/process control; MC reject ppm
-      above the agreed target (example threshold 2700 ppm, ≈3σ one-sided before shift)
-      triggers tolerance tightening or design change.
-- [ ] Dominant contributors identified; changes are manufacturable without increasing
-      cost/capability risk.
+### Material selection（`material-selection`）
+- [ ] 使用温度、环境（腐蚀/UV/湿气/化学）、载荷类型、工艺作为约束。
+- [ ] 数据库典型值最终必须被材料标准/供应商保证值或批次实测替换。
+- [ ] 敏感性（排序是否受价格/密度假设影响）、可获得性、成本、交期、可回收性已考虑。
 
-### Quick FEA (screening only)
-- [ ] Geometry from the released CAD candidate (STEP), not a simplified sketch unless
-      simplification is documented.
-- [ ] Material E, ν and allowable from project data; units coherent.
-- [ ] Mesh quality checked (aspect ratio, Jacobian, local refinement at fillets/holes).
-- [ ] Boundary conditions and loads represent the real interface; reactions balance
-      applied loads (equilibrium error <1% required).
-- [ ] Mesh convergence: displacement change <2% and p99 von Mises change <5% when
-      element size is roughly halved; a sharp re-entrant corner stress singularity is
-      not convergence and must not be used for pass/fail.
-- [ ] Independent hand calculation agrees within ~15%; explain larger differences or
-      do not use the result.
-- [ ] Deflection small relative to thickness (linear theory valid); if not, use
-      nonlinear analysis — do not ship linear FEA result.
-- [ ] Result interpreted against stated allowable with margin; list omitted physics
-      (contact, preload, plasticity, residual stress, dynamics, creep, fatigue,
-      buckling, thermal, composite anisotropy).
-- [ ] Fatigue, impact, crack, corrosion and life checks are separate decisions; modal
-      linear frequencies are screening only.
+### Calculation report（`engineering-calc-report`）
+- [ ] 标题、报告号、版本、项目、作者/校核者、日期齐全。
+- [ ] 目标、范围、输入及来源、假设、方法/公式、单位、计算步骤、结果、裕量、结论、参考标准。
+- [ ] 脚本/JSON/图随附；手算可追溯；单位用 pint 等核对。
+- [ ] FAIL/负裕量醒目标出并写下一动作；不得改报告隐藏失败。
 
-### Thermal/fluids
-- [ ] Regime (laminar/turbulent, single/two-phase) and valid property range stated.
-- [ ] Energy balance and assumed correlations/effectiveness checked against limits.
-- [ ] Fouling, pressure rating, material compatibility, corrosion/erosion and code
-      compliance reviewed by responsible engineer.
+## Gate 3 — 参数化 CAD 建模、装配与出图（真实工具）
 
-### Material selection
-- [ ] Service temperature, environment (corrosion, UV, humidity, chemicals), load type
-      and manufacturing process are constraints, not afterthoughts.
-- [ ] Database typical values replaced by minimum property values from material
-      standard/supplier datasheet for final design.
-- [ ] Ranking studied for sensitivity; availability, cost, lead time, recyclability and
-      supplier capability considered.
+### G2 ↔ G3 迭代
+- [ ] 建模前关键尺寸均来自 Gate 2 计算/选型或用户冻结输入；记录 Design Brief/计算书版本。
+- [ ] 若建模暴露实际约束/干涉/工艺冲突导致必须改变尺寸或方案：记录回退原因 → 回 G2 重算/复核 → 更新 CAD/图纸/计算书版本；不得只改模型不留计算证据。
+- [ ] 未验证/草稿状态写清；概念/样机件不等同可生产件。
 
-### Calculation report
-- [ ] Title, report number, revision, project, author, checker, date.
-- [ ] Objectives, scope, inputs with sources, assumptions, method/equations, units,
-      calculation steps, results, margins, conclusion and references.
-- [ ] Script, JSON output and figures attached; manual arithmetic traceable; units
-      checked with pint or equivalent.
-- [ ] FAIL/negative margin clearly flagged with next action; report not edited to hide it.
+### SolidWorks 路线
+- [ ] 活动文档、单位、版本、模板已用只读工具/界面确认；模板缺失/不对先报告。
+- [ ] 仅在新建文档或批准副本工作；生产原文件与用户文件未被触碰（列检查过的文件）。
+- [ ] 关键草图/特征完全定义或有意记录自由度；关键尺寸在设计表中可见；重建错误为零或明确报告。
+- [ ] 质量属性、包围盒、材料与解析估算比較，在给定公差内；超差先查原因。
+- [ ] 导出 STEP/STL/PDF 等实际存在于项目目录；STEP/STL 回读/预览几何完整；不把 STL 用于精密公差决定。
+- [ ] 装配：零件名、配合、DOF、运动范围有记录；多个位置干涉/间隙检查执行；残余自由度/碰撞如实报告。
+- [ ] 命名特征/尺寸可追溯；不相容或工具调用失败如实记录；不宣称自动工程图已符合 GB/T（须 Gate 4 审图与人工签核）。
+- [ ] 文件以版本后缀保存到项目目录，未覆盖用户原件。
 
-## Gate 4 — Drawing, DFM, FMEA review
+### AutoCAD / 2D 路线
+- [ ] 单位显式毫米并复核（不同后端默认可能米/英寸）；检查 INSUNITS、标注样式/比例。
+- [ ] 模板真实属性已查：内置 ISO/ASME 模板不等于 GB/T；GB/T 所需标题栏、图幅、投影符号（第一角）、图层、字体样式、标注样式、箭头、线宽按项目已批准模板；缺失则明示。
+- [ ] 动态工具经 `search_tools` → `describe_tool` → `call_tool` 确认名称/参数/结果；不凭记忆猜工具。
+- [ ] 真实 DWG 由 AutoCAD COM 保存；ezdxf 无头只产 DXF 并标明限制。
+- [ ] `entity_list`/`drawing_info` 回读实体与预期比对；文件可回读/路径确认。
+- [ ] 动态工具注册错误按 SKILL.md 处置，不绕过门禁或谎称成功。
 
-### Drawing review (all sheets, all views)
-- [ ] Page count known; every sheet read at ≥200 dpi or in CAD; title block/version/
-      sheet number consistent.
-- [ ] Projection symbol consistent with views; missing symbol flagged.
-- [ ] Units, scale, sheet size, general tolerances, surface texture defaults stated.
-- [ ] Material grade + condition/standard + heat/surface treatment specified; mass if
-      required.
-- [ ] Critical dimensions and fits present; no duplicate/contradictory dimensions;
-      dimensions not scaled from drawing; basic dimensions for position tolerances.
-- [ ] Datums accessible and meaningful; GD&T symbols/modifiers valid for chosen track
-      (GB/T 1182-2018 / ISO 1101 vs ASME Y14.5); no mixing of rules.
-- [ ] Threads, chamfers, fillets, undercuts, reliefs, seal grooves, cooling holes,
-      lubrication and assembly marks complete where needed.
-- [ ] Threads/keys/bearings/gears standard callouts match part standard and supplier.
-- [ ] BOM quantities, part numbers, materials, weights and notes match model/assembly.
-- [ ] Weld symbols, joint details, weld size/length, process and inspection requirement
-      given where welding is used; welder qualification route identified.
-- [ ] DFM: each feature manufacturable by selected process with available tooling/
-      tolerance; cost drivers addressed; inspection strategy feasible.
-- [ ] Unspecified requirements are risks, not automatic acceptance; severity ranked.
-- [ ] Qualified checker sign-off recorded; drawing not released on AI review alone.
+### CadQuery 路线
+- [ ] 顶部脚本参数带单位；几何调用中无未说明魔法数。
+- [ ] STEP/STL/预览生成；体积/质量与解析估算比较；STL 不用于精密公差判定。
+- [ ] 限制（与原生特征树不互通、工程图/GD&T 表达有限）写明；脚本/参数/输出可复现。
+
+## Gate 4 — 审图、DFM/DFA、DFMEA 与评审
+
+### Drawing review（全部图页/视图）
+- [ ] 已知总页数；每页读全（PDF ≥200 dpi 或实读 CAD；大文件分段确认无漏页）；标题栏/版本/页号一致。
+- [ ] 投影法符号与视图一致；符号缺失列为问题；第一角/第三角不混。
+- [ ] 单位、比例、图幅、未注公差、未注表面粗糙度/纹理有依据。
+- [ ] 材料牌号+状态/标准+热处理/表面处理规定；需要时标质量。
+- [ ] 关键尺寸/配合齐全；无重复/矛盾/封闭尺寸；不靠量图取尺寸；位置度用理论正确尺寸。
+- [ ] 基准可测量有意义；GD&T 符号/修饰符符合所选轨道（GB/T 1182-2018 / ISO GPS 或 ASME Y14.5/2009 等）；不混用规则；标准号/年份与适用条款核实或标未核。
+- [ ] 螺纹、倒角、圆角、退刀槽、密封沟槽、冷却孔、润滑、装配标记完整适用项。
+- [ ] 螺纹/键/轴承/齿轮标注与标准件及供应商匹配。
+- [ ] BOM 数量、件号、材料、重量、备注与模型/装配一致。
+- [ ] 焊接符号、接头、焊脚/长度、工艺、检验要求与人员资质路线明示（适用时）。
+- [ ] DFM：每个特征可由所选工艺/设备/能力实现；成本驱动与检验策略可行（机加/钣金/压铸/注塑/增材/焊热等）。
+- [ ] 未注要求是风险，不是自动接受；问题按严重度排序并给位置/实测/规则限值/影响/具体改法/责任人。
+- [ ] 有资质审图/校核者签核记录；不凭 AI 审图发布图纸。
 
 ### DFM/DFA
-- [ ] Process routing, material, batch size, tolerance/roughness capability aligned.
-- [ ] Rules came from cited process references (bundled dfm-review sources) or company
-      capability sheets, not generic intuition.
-- [ ] Each finding has measured/observed value, rule and limit, process impact,
-      severity, concrete change; lack of geometry/measurement stated.
-- [ ] Ease of fixturing, tool access, chip evacuation, deburr, coating, assembly
-      sequence, poka-yoke, fastening and parts count considered.
+- [ ] 工艺路线、材料、批量、公差/粗糙度能力匹配。
+- [ ] 规则来自引用工艺资料（`dfm-review` 随附来源）或公司工艺能力表，不凭泛经验。
+- [ ] 每项发现含测量/观测值、规则与限值、工艺影响、严重度、具体改法；无几何/测量时说明局限。
+- [ ] 装夹可达、排屑、去毛刺、镀覆挂具、装配顺序、防呆、紧固件数量/工具空间、维护性已考虑。
 
-### FMEA / design review
-- [ ] Requirements traceability (requirement → design feature → verification method →
-      evidence/status).
-- [ ] DFMEA/FMEA scope, main functions, failure modes/effects/causes, controls, S/O/D
-      scores, RPN/AP logic disclosed; high-severity actions owned and tracked.
-- [ ] BOM quantities/costs have source and date; estimates labelled as estimates.
-- [ ] Interface risks (thermal, vibration, tolerance, wear, maintenance) reviewed
-      across disciplines.
-- [ ] Open issues log with owner/deadline; sign-off by accountable engineers.
+### FMEA / design review package
+- [ ] 需求追溯矩阵（需求→设计特性→验证方法→证据/状态）。
+- [ ] DFMEA/FMEA 范围、功能、失效模式/影响/原因、控制、S/O/D、RPN/AP（优先行动）逻辑披露；高严重度/高风险措施有负责人/期限/复评。
+- [ ] BOM 数量/成本有来源与日期；估算明确标注，未经团队验证不当正式报价/正式 FMEA。
+- [ ] 跨专业接口风险（热、振动、公差、磨损、维护、电气/限制等）已评审。
+- [ ] 开口问题清单有负责人/截止日期；责任工程师签核。
 
-## Gate 5 — Release / sign-off block
-
-Only complete when all critical items PASS and required human review is recorded.
-Copy this block into the final package:
+## Gate 5 — 交付、发布与签核
+只有关键项 PASS 且所需人工评审记录齐全才可完成。将签核块复制进最终包：
 
 ```
 Project / assembly:            Drawing / revision:
@@ -198,11 +145,10 @@ CAD version / MCP / skill ver: Executed tests (date, result):
 Design basis (GB/T / ISO):     Exact standards + editions checked:
 Loads & assumptions IDs:       Unverified items / deviations:
 Calc report ID / margin:       Drawing review ID / open issues:
+Evidence levels (L0–L4):       Tool failures / limitations:
 Author (name / date) / signature:
 Checker (qualified engineer, name / date) / signature:
 Approver (if required):        Release status: concept / prototype / production
 ```
 
-**Release language.** `concept` and `prototype` are the only statuses an AI-prepared
-package may claim unless a qualified human checker/approver records sign-off. Even a
-PASS sheet does not authorise production for regulated equipment.
+**发布语言**：除非有资质的人类校核/批准者记录签核，AI 准备的包只能声明 `concept` / `prototype`。即使表格看似全部 PASS，也不授权受监管设备生产或替代法定认证。

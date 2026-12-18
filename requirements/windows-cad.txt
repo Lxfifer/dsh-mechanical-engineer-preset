@@ -1,0 +1,4 @@
+# Windows + 商业 CAD 的 MCP 服务器（请先阅读各自许可证和 README）
+# 建议与计算核心分开安装到独立 venv
+solidworks-mcp==0.22.0
+autocad-mcp-pro[com,pdf,office]==1.8.1

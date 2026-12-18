@@ -17,6 +17,8 @@ evaluated with numpy as np. Use bounding-box planes from the CAD report.
 """
 import argparse
 import json
+import math
+import os
 import sys
 
 import numpy as np
@@ -63,6 +65,36 @@ def main():
     ap.add_argument("--p1", action="store_true", help="linear tets (faster, stiffer)")
     ap.add_argument("--out", default="fea")
     a = ap.parse_args()
+    try:
+        if not (math.isfinite(a.E) and a.E > 0):
+            raise ValueError("--E must be finite and > 0")
+        if not (math.isfinite(a.nu) and -1 < a.nu < 0.5):
+            raise ValueError("--nu must be finite and in (-1, 0.5) for linear isotropic elasticity")
+        if not (math.isfinite(a.rho) and a.rho > 0):
+            raise ValueError("--rho must be finite and > 0")
+        if not (math.isfinite(a.size) and a.size > 0):
+            raise ValueError("--size must be finite and > 0")
+        if a.modes < 0:
+            raise ValueError("--modes must be >= 0")
+        if bool(a.load) != bool(a.force):
+            raise ValueError("--load and --force must be supplied together")
+        if not a.load and a.modes == 0:
+            raise ValueError("No analysis requested: supply static --load/--force and/or --modes > 0")
+        force = None
+        if a.force:
+            parts = [s.strip() for s in a.force.split(",")]
+            if len(parts) != 3:
+                raise ValueError("--force must be Fx,Fy,Fz")
+            force = np.array([float(s) for s in parts])
+            if force.shape != (3,) or not np.all(np.isfinite(force)) or float(np.linalg.norm(force)) == 0:
+                raise ValueError("--force must be a non-zero finite 3-vector")
+        if not os.path.isfile(a.step):
+            raise ValueError(f"STEP file not found: {a.step}")
+        if not a.out:
+            raise ValueError("--out must not be empty")
+    except ValueError as exc:
+        ap.error(str(exc))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 
     from skfem import (Basis, BilinearForm, ElementTetP1, ElementTetP2, ElementVector,
                        FacetBasis, Functional, LinearForm, MeshTet, asm, condense, solve)
@@ -83,7 +115,17 @@ def main():
     D = ib.get_dofs(fixed_facets).all()
     res = {"mesh": {"nodes": int(m.p.shape[1]), "elements": int(m.t.shape[1]),
                     "element": "P1" if a.p1 else "P2", "size_mm": a.size, "dofs": int(ib.N)},
-           "bc": {"fixed_facets": int(fixed_facets.size)}}
+           "bc": {"fixed_facets": int(fixed_facets.size)},
+           "status": "SCREENING_ONLY", "design_code": "screening",
+           "evidence_maturity": "L1 numerical screening",
+           "method": "Linear elasticity tetrahedral FEM (gmsh + scikit-fem); P2 default",
+           "limitations": ("Screening only: linear small-strain isotropic elasticity with user-selected "
+                           "boundary facets, simplified uniform traction and constant E/nu/rho. "
+                           "Mesh convergence is not proven by a single run; facet-expression BCs may be "
+                           "idealised; ignore plasticity, buckling, contact, large deformation, residual "
+                           "stress, fatigue, thermal loads and stress singularities. Peak von Mises at "
+                           "a constraint/load edge can be mesh-dependent. Verify with hand calculation, "
+                           "mesh-convergence study and independent qualified check; not a certified FEA.")}
 
     if a.load and a.force:
         lf = m.facets_satisfying(lambda x: eval(a.load, {"np": np, "x": x}), boundaries_only=True)
@@ -100,6 +142,8 @@ def main():
 
         f = asm(lf_form, fb)
         u = solve(*condense(K, f, D=D))
+        if not np.all(np.isfinite(u)):
+            sys.exit("static solve produced non-finite displacement; check mesh, constraints and loads")
         ux, uy, uz = u[ib.nodal_dofs]
         umag = np.sqrt(ux ** 2 + uy ** 2 + uz ** 2)
         # stresses at quadrature points
@@ -112,6 +156,8 @@ def main():
         vm = np.sqrt(0.5 * ((s[0, 0] - s[1, 1]) ** 2 + (s[1, 1] - s[2, 2]) ** 2 + (s[2, 2] - s[0, 0]) ** 2)
                      + 3 * (s[0, 1] ** 2 + s[1, 2] ** 2 + s[0, 2] ** 2))
         vm_el = vm.max(axis=1)
+        if not (np.all(np.isfinite(vm_el)) and np.all(np.isfinite(umag))):
+            sys.exit("static solve produced non-finite stress/displacement")
         # reaction check
         Kfull_u = K @ u
         comp = [np.concatenate([ib.nodal_dofs[i]] + ([ib.edge_dofs[i]] if ib.edge_dofs.size else []))
@@ -125,7 +171,8 @@ def main():
                          "p99_von_mises_MPa": float(np.percentile(vm_el, 99)),
                          "max_vm_element_centroid": m.p[:, m.t[:, int(np.argmax(vm_el))]].mean(axis=1).tolist(),
                          "applied_sum_N": applied, "reaction_sum_N": react,
-                         "equilibrium_error_pct": float(100 * np.linalg.norm(np.array(react) + F) / max(np.linalg.norm(F), 1e-12))}
+                         "equilibrium_error_pct": float(100 * np.linalg.norm(np.array(react) + F) / max(np.linalg.norm(F), 1e-12)),
+                         "equilibrium_note": "Reaction sum is evaluated on constrained nodal dofs; it is one consistency clue, not proof of mesh convergence or model validity."}
         _plot(m, vm_el, umag[:m.p.shape[1]], a.out)
         res["files"] = [a.out + "_vm.png"]
 
@@ -138,11 +185,15 @@ def main():
 
         M = asm(mass, ib)
         lamb, _ = solve(*condense(K, M, D=D), solver=solver_eigen_scipy_sym(k=a.modes, sigma=0.0))
-        res["modal"] = {"freq_Hz": (np.sqrt(np.abs(lamb)) / (2 * np.pi)).tolist()}
+        freqs = np.sqrt(np.abs(lamb)) / (2 * np.pi)
+        if not np.all(np.isfinite(freqs)):
+            sys.exit("modal solve produced non-finite frequencies")
+        res["modal"] = {"freq_Hz": freqs.tolist(),
+                        "note": "Free/stiffness-constrained modes from the stated boundary conditions; check rigid-body/constraint modes and mesh convergence."}
 
-    with open(a.out + ".json", "w") as fh:
-        json.dump(res, fh, indent=2)
-    print(json.dumps(res, indent=2))
+    with open(a.out + ".json", "w", encoding="utf-8") as fh:
+        json.dump(res, fh, indent=2, ensure_ascii=False, allow_nan=False)
+    print(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 def _plot(m, vm_el, umag, out):

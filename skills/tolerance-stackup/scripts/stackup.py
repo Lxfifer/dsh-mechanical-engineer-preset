@@ -15,24 +15,65 @@ import argparse
 import csv
 import json
 import math
+import os
 
 import numpy as np
 
 
+def _finite(value, name, *, minimum=None, positive=False):
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be numeric (got {value!r})")
+    if not math.isfinite(x):
+        raise ValueError(f"{name} must be finite (got {value!r})")
+    if positive and x <= 0:
+        raise ValueError(f"{name} must be > 0 (got {x})")
+    if minimum is not None and x < minimum:
+        raise ValueError(f"{name} must be >= {minimum} (got {x})")
+    return x
+
+
 def load(path):
     rows = []
-    with open(path) as f:
-        for r in csv.DictReader(f):
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        required = {"name", "nominal", "plus", "minus", "direction"}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError(f"CSV must contain columns: name,nominal,plus,minus,direction[,dist][,cpk]")
+        for i, r in enumerate(reader, start=2):
+            name = (r.get("name") or "").strip()
+            if not name:
+                raise ValueError(f"row {i}: name must not be empty")
+            direction = _finite(r.get("direction"), f"row {i} direction")
+            if direction not in (-1.0, 1.0):
+                raise ValueError(f"row {i}: direction must be +1 or -1 (got {direction})")
+            plus = _finite(r.get("plus"), f"row {i} plus", minimum=0)
+            minus = _finite(r.get("minus"), f"row {i} minus", minimum=0)
+            if r.get("plus") is None or r.get("minus") is None:
+                raise ValueError(f"row {i}: plus and minus are required")
+            dist = (r.get("dist") or "normal").strip().lower()
+            if dist not in ("normal", "uniform", "triangular"):
+                raise ValueError(f"row {i}: dist must be normal, uniform or triangular (got {dist!r})")
+            raw_cpk = r.get("cpk")
+            cpk = 1.0 if raw_cpk is None or str(raw_cpk).strip() == "" else _finite(raw_cpk, f"row {i} cpk", positive=True)
             rows.append(dict(
-                name=r["name"], nominal=float(r["nominal"]),
-                plus=abs(float(r["plus"])), minus=abs(float(r["minus"])),
-                direction=float(r["direction"]),
-                dist=(r.get("dist") or "normal").strip(),
-                cpk=float(r.get("cpk") or 1.0)))
+                name=name, nominal=_finite(r.get("nominal"), f"row {i} nominal"),
+                plus=plus, minus=minus, direction=direction, dist=dist,
+                cpk=cpk))
+    if not rows:
+        raise ValueError("CSV contains no tolerance rows")
     return rows
 
 
 def analyse(rows, lsl, usl, n=200_000, seed=0):
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise ValueError("n (Monte Carlo samples) must be an integer >= 1")
+    for label, value in (("lsl", lsl), ("usl", usl)):
+        if value is not None and not math.isfinite(value):
+            raise ValueError(f"{label} must be finite")
+    if lsl is not None and usl is not None and lsl >= usl:
+        raise ValueError("lsl must be strictly less than usl")
     rng = np.random.default_rng(seed)
     nominal_gap = sum(r["direction"] * r["nominal"] for r in rows)
     # Mean shift for asymmetric tolerances
@@ -49,7 +90,7 @@ def analyse(rows, lsl, usl, n=200_000, seed=0):
         elif r["dist"] == "triangular":
             x = rng.triangular(mu - h, mu, mu + h, n)
         else:
-            sigma = h / (3 * r["cpk"])
+            sigma = h / (3 * r["cpk"])  # cpk > 0 validated in load()
             x = rng.normal(mu, sigma, n)
         samples += r["direction"] * x
     res = {
@@ -60,8 +101,21 @@ def analyse(rows, lsl, usl, n=200_000, seed=0):
                         "p0.135": float(np.percentile(samples, 0.135)),
                         "p99.865": float(np.percentile(samples, 99.865))},
         "contributors": sorted(
-            [{"name": r["name"], "half_tol": h, "pct_rss": 100 * h ** 2 / rss ** 2}
+            [{"name": r["name"], "half_tol": h,
+              "pct_rss": 100 * h ** 2 / rss ** 2 if rss > 0 else 0.0}
              for r, h in zip(rows, half)], key=lambda d: -d["pct_rss"]),
+        "status": "SCREENING_ONLY",
+        "design_code": "screening",
+        "evidence_maturity": "L1 analytic + Monte Carlo screening",
+        "method": "Worst-case envelope, RSS (normal-tolerance assumption), Monte Carlo sampling",
+        "limitations": ("Screening only. RSS treats half-tolerance as 3 sigma for every row; "
+                        "it is not the exact variance for uniform/triangular rows or asymmetric "
+                        "tolerances. Monte Carlo assumes independent rows and the stated "
+                        "distribution; real processes can be correlated, biased or non-stationary. "
+                        "No statistical confidence for tiny reject rates (ppm estimates at "
+                        "reasonable n have large relative uncertainty); not a certified tolerance "
+                        "or process-capability appraisal. Verify distribution, sample size, "
+                        "measurement uncertainty and project tolerancing standard."),
     }
     if lsl is not None or usl is not None:
         lo = -np.inf if lsl is None else lsl
@@ -105,12 +159,17 @@ def main():
     p.add_argument("--n", type=int, default=200_000)
     p.add_argument("--out", default="stack")
     a = p.parse_args()
-    rows = load(a.csv)
-    res, s = analyse(rows, a.lsl, a.usl, a.n)
+    try:
+        rows = load(a.csv)
+        res, s = analyse(rows, a.lsl, a.usl, a.n)
+    except ValueError as exc:
+        p.error(str(exc))
+    parent = os.path.dirname(os.path.abspath(a.out))
+    os.makedirs(parent, exist_ok=True)
     plot(res, s, a.out, a.lsl, a.usl)
-    with open(f"{a.out}.json", "w") as f:
-        json.dump(res, f, indent=2)
-    print(json.dumps(res, indent=2))
+    with open(f"{a.out}.json", "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=2, ensure_ascii=False, allow_nan=False)
+    print(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 if __name__ == "__main__":

@@ -1,9 +1,27 @@
 {
   "name": "@local/dsh-mechanical-engineer-preset",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Mechanical design engineer agent preset for DSH: design, sizing, verification, CAD, drawing review, DFM/DFA and standards",
+  "license": "MIT",
+  "homepage": "https://github.com/Lxfifer/dsh-mechanical-engineer-preset#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lxfifer/dsh-mechanical-engineer-preset.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "agent-preset",
+    "mechanical-engineering",
+    "cad",
+    "solidworks",
+    "autocad"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

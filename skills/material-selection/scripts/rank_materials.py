@@ -35,14 +35,41 @@ INDICES = {
 
 def load():
     rows = []
-    with open(DB) as f:
-        for r in csv.DictReader(f):
+    required = ("name", "family", "E_GPa", "rho_kg_m3", "sy_MPa", "KIC_MPa_sqrtm",
+                "cost_usd_kg", "k_W_mK", "alpha_ue_K", "Tmax_C", "notes")
+
+    def num(r, key, *, positive=False, allow_zero=True):
+        try:
+            value = float(r[key])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"materials.csv row {r.get('name', '?')!r}: {key} must be numeric")
+        if not math.isfinite(value):
+            raise ValueError(f"materials.csv row {r.get('name', '?')!r}: {key} must be finite")
+        if positive and value <= 0:
+            raise ValueError(f"materials.csv row {r.get('name', '?')!r}: {key} must be > 0")
+        if not allow_zero and value < 0:
+            raise ValueError(f"materials.csv row {r.get('name', '?')!r}: {key} must be >= 0")
+        return value
+
+    with open(DB, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        if not reader.fieldnames or not set(required).issubset(reader.fieldnames):
+            raise ValueError("materials.csv is missing required columns")
+        for r in reader:
+            if not (r.get("name") or "").strip() or not (r.get("family") or "").strip():
+                raise ValueError("materials.csv: name and family are required")
             rows.append({"name": r["name"], "family": r["family"],
-                         "E": float(r["E_GPa"]) * 1e9, "rho": float(r["rho_kg_m3"]),
-                         "sy": float(r["sy_MPa"]) * 1e6, "KIC": float(r["KIC_MPa_sqrtm"]),
-                         "cost": float(r["cost_usd_kg"]), "k": float(r["k_W_mK"]),
-                         "alpha": max(float(r["alpha_ue_K"]), 0.1), "Tmax": float(r["Tmax_C"]),
+                         "E": num(r, "E_GPa", positive=True) * 1e9,
+                         "rho": num(r, "rho_kg_m3", positive=True),
+                         "sy": num(r, "sy_MPa", positive=True) * 1e6,
+                         "KIC": num(r, "KIC_MPa_sqrtm", allow_zero=False),
+                         "cost": num(r, "cost_usd_kg", positive=True),
+                         "k": num(r, "k_W_mK", allow_zero=False),
+                         "alpha": num(r, "alpha_ue_K"),
+                         "Tmax": num(r, "Tmax_C"),
                          "notes": r["notes"]})
+    if not rows:
+        raise ValueError("materials.csv contains no material rows")
     return rows
 
 
@@ -58,17 +85,33 @@ def main():
     p.add_argument("--top", type=int, default=8)
     p.add_argument("--out", default="selection")
     a = p.parse_args()
+    try:
+        if a.top < 1:
+            raise ValueError("--top must be >= 1")
+        for label, value in (("Tmin", a.Tmin), ("sy-min", a.sy_min), ("E-min", a.E_min), ("KIC-min", a.KIC_min)):
+            if value is not None and not math.isfinite(value):
+                raise ValueError(f"--{label} must be finite")
+        for label in ("sy_min", "E_min", "KIC_min"):
+            if getattr(a, label) is not None and getattr(a, label) < 0:
+                raise ValueError(f"--{label.replace('_', '-')} must be >= 0")
+        if not a.out:
+            raise ValueError("--out must not be empty")
+        materials = load()
+    except ValueError as exc:
+        p.error(str(exc))
 
     fn, formula, desc = INDICES[a.index]
     excl = {s.strip() for s in a.exclude.split(",") if s.strip()}
     passed, rejected = [], []
-    for m in load():
+    for m in materials:
         why = []
         if m["family"] in excl: why.append("family excluded")
         if a.Tmin is not None and m["Tmax"] < a.Tmin: why.append(f"Tmax {m['Tmax']}C < {a.Tmin}")
         if a.sy_min is not None and m["sy"] / 1e6 < a.sy_min: why.append("sy too low")
         if a.E_min is not None and m["E"] / 1e9 < a.E_min: why.append("E too low")
         if a.KIC_min is not None and m["KIC"] < a.KIC_min: why.append("KIC too low")
+        if a.index == "thermal-stability" and m["alpha"] <= 0:
+            why.append("alpha <= 0: anisotropic zero/negative expansion cannot use scalar k/alpha index")
         if why:
             rejected.append({"name": m["name"], "reasons": why})
             continue
@@ -83,7 +126,19 @@ def main():
     for d in passed:
         d["relative"] = d["index"] / best
     res = {"index": a.index, "formula": formula + (" / Cm" if a.minimize_cost else ""),
-           "meaning": desc, "ranked": passed[: a.top], "rejected": rejected}
+           "meaning": desc, "ranked": passed[: a.top], "rejected": rejected,
+           "status": "SCREENING_ONLY", "design_code": "screening",
+           "evidence_maturity": "L0 typical-property screening (handbook-style database)",
+           "method": "Ashby-style performance-index ranking with passed hard constraints",
+           "limitations": ("Screening only. The bundled materials.csv contains typical handbook-style "
+                           "values, not qualified allowables for a specific product, supplier, "
+                           "heat treatment, direction, temperature or corrosion environment. "
+                           "Indices assume the stated ideal geometry/scaling and independent "
+                           "properties; check ductility, toughness, fatigue, creep, weldability, "
+                           "manufacturability, availability, cost model and applicable GB/T, ISO or "
+                           "customer material specifications separately. Empty ranked list means no "
+                           "material passed these simple filters, not proof that none exists.")}
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 
     import matplotlib
     matplotlib.use("Agg")
@@ -98,13 +153,15 @@ def main():
     ax.set_xscale("log"); ax.set_yscale("log")
     ax.set_xlabel("Density (kg/m³)"); ax.set_ylabel("Young's modulus (GPa)")
     ax.set_title(f"E–ρ chart, top {a.top} by {res['formula']} labelled")
+    if not passed:
+        ax.text(0.5, 0.5, "No material passed constraints", transform=ax.transAxes, ha="center")
     for fam, c in colors.items():
         ax.scatter([], [], color=c, label=fam)
     ax.legend(fontsize=8)
     fig.tight_layout(); fig.savefig(f"{a.out}_chart.png", dpi=150)
-    with open(f"{a.out}.json", "w") as f:
-        json.dump(res, f, indent=2)
-    print(json.dumps(res, indent=2))
+    with open(f"{a.out}.json", "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=2, ensure_ascii=False, allow_nan=False)
+    print(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 if __name__ == "__main__":

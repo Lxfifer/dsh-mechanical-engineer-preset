@@ -1,0 +1,7 @@
+-r core.txt
+cadquery>=2.4
+ezdxf>=1.1
+PyMuPDF>=1.24
+Pillow>=10
+reportlab>=4
+openpyxl>=3.1

@@ -1,14 +1,20 @@
 # GB/T + ISO standard map for mechanical design (reference index)
 
-> **Status of this file.** This is an offline index compiled for routing and
-> checklists. The year shown after a number is the commonly cited edition at the time
-> of writing — it is **not** a live currency check, and no clause text is reproduced
-> here. Before you put a standard on a drawing, in a calculation report or in customer
-> correspondence: confirm number + year + Chinese title + status (现行/废止/被代替)
-> on 全国标准信息公共服务平台 (https://std.samr.gov.cn/), read the applicable clauses on
-> 国家标准全文公开系统 (https://openstd.samr.gov.cn/bzgk/gb/) when available, or mark
-> "标准号待核/条款未读". Never quote a clause you have not read. If the 2020s update
-> of an entry exists, follow the current edition and note the replacement.
+> **Status of this file（最后整理 2026-12-18）。** 这是用于路由和检查表的离线索引，不是实时有效性数据库。除下方“已核元数据记录”明确列出的条目外，其他编号/年份/名称均为待核验的历史索引，**未建立逐条现行性证据，也未读过条款原文**。在把标准写入图纸、计算书或客户文件前：到全国标准信息公共服务平台 (https://std.samr.gov.cn/) 核对标准号+年份+中文名称+状态（现行/废止/被代替/即将实施）+归口/实施日期；在国家标准全文公开系统 (https://openstd.samr.gov.cn/bzgk/gb/) 阅读适用条款（若可公开获取）；否则标“标准号待核/条款原文未核”。不得引用未读条款或编造条号、表号、数值；“只查到平台摘要”与“已读标准原文”是不同证据等级。若存在新版，按现行版并记录替代关系。
+
+### 标准条目元数据结构（引用或写入报告时至少给全可证实项）
+
+`标准号与年份 / 中文准确名称 / 发布与实施日期 / 状态 / 适用对象与工艺范围 / 与 ISO、ASME、AWS 等的关系（如 IDT、MOD、NEQ，仅在有官方证据时填写）/ 官方来源 URL / 最后核验日期 / 是否已核对原文条款`。缺失项写“待核”，不推测。没有官方证据时不要写“等同采用/修改采用”；标准号相近不代表可替换。
+
+### 已核元数据记录（2026-12-18，仅平台检索摘要，未读全文）
+
+| 标准号 | 官方名称 | 状态与日期 | 适用范围（据平台摘要） | 官方核验链接 | 未核项 |
+|---|---|---|---|---|---|
+| GB/T 5117-2012 | 非合金钢及细晶粒钢焊条 | 现行；2012-11-05 发布，2013-03-01 实施；平台记录 2026-11-09 复审继续有效 | 适用于抗拉强度小于 570 MPa 的非合金钢及细晶粒钢焊条 | https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7E11FD3A7E05397BE0A0AB82A | 条款、型号分类表与具体焊条型号原文未读；不得直接等同 AWS E60–E120；未核与其他标准的采用关系 |
+| GB/T 5118-2012 | 热强钢焊条 | 现行；2012-11-05 发布，2013-03-01 实施 | 适用于焊条电弧焊用热强钢焊条 | https://std.samr.gov.cn/gb/search/gbDetailed?mode=p&id=9oRz8jZ26rs%3D | 条款、型号与化学成分/力学性能表原文未读；不得直接等同 AWS E60–E120 |
+| GB/T 8110-2020 | 熔化极气体保护电弧焊用非合金钢及细晶粒钢实心焊丝 | 现行；2020-11-19 发布，2021-06-01 实施；归口 SAC/TC55 | 适用于熔敷金属最小抗拉强度要求值不大于 570 MPa 的气体保护电弧焊用非合金钢及细晶粒钢实心焊丝（GMAW 实心焊丝） | https://std.samr.gov.cn/gb/search/gbDetailed?id=B4C25880C49C1CB3E05397BE0A0A92D0 | 具体焊丝型号、保护气体与工艺匹配、与 ISO 14341 的采用关系未核；不是药皮焊条标准 |
+
+> 仅上述三条做过平台元数据检索（未读原文）。其他标准条目在本版中维持“待核验索引”状态；不要因为出现在表中就认为已实时核验或与 ISO/ASME 等同。
 
 ## 1. How to choose the standard track
 
@@ -130,9 +136,16 @@ minimum yield/tensile values at the relevant thickness/temper, and record the so
   company design manual/customer standard; e.g. GB/T 3480/ISO 6336 for gears,
   GB/T 6391/ISO 281 for bearings.
 - **Weld electrodes in the script default to E70 (AWS).** For GB/T drawings use
-  GB/T 5117-2012 (非合金钢及细晶粒钢焊条, E43/E50 series), GB/T 5118-2012
-  (热强钢焊条), GB/T 8110-2020 (非合金钢及细晶粒钢实心焊丝 for GMAW) and the
-  project's WPS/WPQR. Weld design/qualification is outside the skill's sign-off scope.
+  the project's WPS/WPQR and applicable GB/T product standards. **GB/T 5117-2012
+  (非合金钢及细晶粒钢焊条) and GB/T 5118-2012 (热强钢焊条) are covered-electrode
+  standards; GB/T 8110-2020 is solid wire for GMAW — not interchangeable product
+  categories.** The script's AWS A5.x E60–E120 electrode-strength assumption and
+  0.30·Sut elastic fillet allowance are a textbook/AWS-style **screening** method,
+  not a GB/T-recognized weld appraisal, not a direct electrode classification
+  conversion, and must not be reported as PASS for a GB/T project. With
+  `--project-code` different from the method basis the script must return
+  `NOT VERIFIED: current method is not the specified project design code`.
+  Weld design/qualification/ fatigue is outside the skill's sign-off scope.
 - **Structural steel buildings:** GB 50017-2017 钢结构设计标准 is applicable to
   building steel structures, not a universal mechanical bracket code. Stainless
   structures: CECS 410:2015 不锈钢结构技术规程 is an association standard, not a GB/T.
@@ -153,8 +166,8 @@ minimum yield/tensile values at the relevant thickness/temper, and record the so
 | Weld symbol dimensions/scale/simplification | GB/T 12212-2012 技术制图 焊缝符号的尺寸、比例及简化表示法 | ISO 2553 | — |
 | Welding process numbers | GB/T 5185-2005 焊接及相关工艺方法代号 | ISO 4063 | Numeric process codes (e.g. 135 MAG, 141 TIG) |
 | Recommended grooves | GB/T 985.1-2008 气焊、焊条电弧焊、气体保护焊和高能束焊的推荐坡口; GB/T 985.2-2008 埋弧焊的推荐坡口 | ISO 9692 series | Joint preparation must match process |
-| Covered electrodes | GB/T 5117-2012 非合金钢及细晶粒钢焊条; GB/T 5118-2012 热强钢焊条 | ISO 2560 / ISO 3580 | Do not cite AWS E70 on a GB/T drawing without conversion |
-| Solid wire for GMAW | GB/T 8110-2020 熔化极气体保护电弧焊用非合金钢及细晶粒钢实心焊丝 | ISO 14341 | Match base metal, shielding gas, position |
+| Covered electrodes | GB/T 5117-2012 非合金钢及细晶粒钢焊条; GB/T 5118-2012 热强钢焊条（均已核平台元数据，未读原文） | ISO 2560 / ISO 3580（采用关系待核） | 焊条；不得直接等同 AWS E70；型号、牌号与用途须查标准原文/项目 WPS |
+| Solid wire for GMAW | GB/T 8110-2020 熔化极气体保护电弧焊用非合金钢及细晶粒钢实心焊丝（已核平台元数据，未读原文） | ISO 14341（采用关系待核） | 实心焊丝，不是焊条；必须匹配母材、保护气体、位置；具体型号查原文/供应商证书 |
 | Weld quality levels | GB/T 19418-2003 钢的弧焊接头 缺陷质量分级指南 (verify edition) | ISO 5817 | Acceptance levels require project/standard selection |
 
 ## 7. Official verification portals (check before quoting)
@@ -172,3 +185,7 @@ minimum yield/tensile values at the relevant thickness/temper, and record the so
   contract specifies ASME.
 - For standards not reachable from this environment: report the portal/edition as
   unchecked. Do not silently rely on memory for a clause or a numerical table.
+
+## 8. Verification log（仅记录实际做过的核验动作）
+
+- 2026-12-18：通过上述全国标准信息公共服务平台页面检索，核对 GB/T 5117-2012、GB/T 5118-2012、GB/T 8110-2020 的标题、状态、日期、归口/适用范围摘要；**未下载或阅读标准全文，未核任何具体条款/表号/型号对照，也未核实 ISO 采用关系**。其余标准继续标“待核验索引”；本记录不构成标准符合性认证。

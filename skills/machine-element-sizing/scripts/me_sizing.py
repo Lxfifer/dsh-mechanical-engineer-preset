@@ -6,7 +6,12 @@ Every command prints a JSON block with inputs, intermediate values, results
 and pass/fail checks so the agent can show its work.
 
 References: Shigley's Mechanical Engineering Design (11th ed.) ch. 6-8, 10, 13;
-ISO 898-1; ISO 281; AISC 360.
+ISO 898-1; ISO 281; AISC 360 / AWS A5.x electrode-strength screening values.
+
+Important: these are textbook/screening methods. Results are not a GB/T, ISO,
+ASME or other certified design appraisal. Pass --project-code matching the
+method only when the project explicitly adopts this screening method; any other
+project design code yields NOT VERIFIED instead of a generic PASS.
 """
 import argparse
 import json
@@ -51,24 +56,74 @@ ELECTRODE_SUT = {"E60": 427, "E70": 482, "E80": 551, "E90": 620,
 
 
 def check(name, value, target, higher_is_better=True):
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite check value for {name!r}")
+    if not math.isfinite(target):
+        raise ValueError("target must be finite")
     ok = value >= target if higher_is_better else value <= target
     return {"check": name, "value": round(value, 3), "target": target,
             "status": "PASS" if ok else "FAIL"}
 
 
 def interp(table, x):
-    if x <= table[0][0]:
-        return table[0][1]
+    if not math.isfinite(x):
+        raise ValueError("interpolation input must be finite")
+    lo, hi = table[0][0], table[-1][0]
+    if x < lo or x > hi:
+        raise ValueError(f"Input {x} outside valid range [{lo}, {hi}]")
     for (x0, y0), (x1, y1) in zip(table, table[1:]):
         if x0 <= x <= x1:
             return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return table[-1][1]
+    raise ValueError(f"Input {x} could not be interpolated within [{lo}, {hi}]")
+
+
+# ---------------------------------------------------------------- validation / metadata
+def finite(value, name, *, minimum=None, maximum=None, inclusive_min=True, inclusive_max=True):
+    """Validate numeric input instead of silently clipping it."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number")
+    if minimum is not None:
+        if value < minimum or (not inclusive_min and value == minimum):
+            op = ">=" if inclusive_min else ">"
+            raise ValueError(f"{name} must be {op} {minimum} (got {value})")
+    if maximum is not None:
+        if value > maximum or (not inclusive_max and value == maximum):
+            op = "<=" if inclusive_max else "<"
+            raise ValueError(f"{name} must be {op} {maximum} (got {value})")
+    return value
+
+
+def with_metadata(out, a, *, method, material_basis, limitations,
+                  evidence_maturity="L1 analytic / screening", applicable_project_codes=("screening",)):
+    """Attach method/std-basis metadata and a project-code-aware verdict."""
+    project_code = getattr(a, "project_code", "screening")
+    all_pass = all(c["status"] == "PASS" for c in out.get("checks", []))
+    if project_code in applicable_project_codes:
+        status = "SCREENING_PASS" if all_pass else "SCREENING_FAIL"
+        if not out.get("checks"):
+            status = "SCREENING_ONLY"
+    else:
+        status = ("NOT VERIFIED: current method is not the specified project "
+                  "design code")
+    out.update({"status": status, "design_code": project_code,
+                "method": method, "material_basis": material_basis,
+                "evidence_maturity": evidence_maturity,
+                "limitations": limitations,
+                "applicable_project_codes": list(applicable_project_codes)})
+    return out
 
 
 # ---------------------------------------------------------------- bolt
 def bolt(a):
+    finite(a.load, "load", minimum=0, inclusive_min=False)
+    if a.n_bolts < 1:
+        raise ValueError("n_bolts must be >= 1")
+    finite(a.C, "C", minimum=0, maximum=1, inclusive_min=False, inclusive_max=False)
+    finite(a.preload_frac, "preload_frac", minimum=0, maximum=1, inclusive_min=False)
+    finite(a.target, "target", minimum=0, inclusive_min=False)
     g = ISO_BOLT_GRADES[a.grade]
     At = METRIC_COARSE_AT[a.size] if a.At is None else a.At
+    finite(At, "At", minimum=0, inclusive_min=False)
     C = a.C
     Fi = a.preload_frac * At * g["Sp"]
     P = a.load / a.n_bolts  # external tensile load per bolt
@@ -89,9 +144,17 @@ def bolt(a):
         out["values"] |= {"sigma_a_MPa": sa, "sigma_i_MPa": si}
         checks.append(check("Goodman fatigue factor (n_f)", nf, a.target))
     out["checks"] = checks
-    out["method"] = ("Shigley ch.8: Fi = k*At*Sp; n_L=(Sp*At-Fi)/(C*P); "
-                     "n_0=Fi/(P(1-C)); fatigue Goodman with Se from ISO grade table")
-    return out
+    method = ("Shigley-style preloaded-bolt screening: Fi=k*At*Sp; "
+              "n_L=(Sp*At-Fi)/(C*P); n_0=Fi/(P(1-C)); Goodman fatigue with "
+              "fully corrected Se and metric stress area")
+    limitations = ("Screening joint model; assumes linear elastic members, "
+                   "single external tensile load path, no prying/embedding/thermal "
+                   "loss, no wrench torque/threshold calculation. Not a GB/T or "
+                   "other code weld/joint appraisal; confirm tightening method, "
+                   "embedding, fatigue spectrum, thread engagement and nut/washer.")
+    return with_metadata(out, a, method=method,
+                         material_basis="ISO metric grade table in this script (Shigley/ISO 898-1-style typical values); verify against project/supplier",
+                         limitations=limitations)
 
 
 # ---------------------------------------------------------------- shaft
@@ -111,6 +174,18 @@ def marin_Se(Sut, d, surface, reliability, kc=1.0, kd=1.0):
 
 
 def shaft(a):
+    for name in ("Ma", "Mm", "Ta", "Tm"):
+        finite(getattr(a, name), name, minimum=0)
+    if max(a.Ma, a.Mm, a.Ta, a.Tm) <= 0:
+        raise ValueError("At least one of Ma, Mm, Ta, Tm must be > 0")
+    finite(a.Kf, "Kf", minimum=1)
+    finite(a.Kfs, "Kfs", minimum=1)
+    finite(a.Sut, "Sut", minimum=0, inclusive_min=False)
+    finite(a.Sy, "Sy", minimum=0, inclusive_min=False)
+    if a.Sy > a.Sut:
+        raise ValueError("Sy must not exceed Sut")
+    finite(a.n, "n", minimum=0, inclusive_min=False)
+    finite(a.d_guess, "d_guess", minimum=0, inclusive_min=False)
     d = a.d_guess
     for _ in range(50):
         Se, marin = marin_Se(a.Sut, d, a.surface, a.reliability)
@@ -126,18 +201,35 @@ def shaft(a):
     tau = 16 * a.Kfs * (a.Tm + a.Ta) / (math.pi * d ** 3)
     vm = math.sqrt(sig ** 2 + 3 * tau ** 2)
     ny = a.Sy / vm
-    return {"inputs": vars(a),
-            "values": {"Se_MPa": Se, "marin": marin, "d_required_mm": d},
-            "checks": [check("Langer first-cycle yield (n_y)", ny, 1.0)],
-            "method": "DE-Goodman (Shigley eq. 7-8), iterating size factor kb on d",
-            "note": "Round d up to a standard size, then re-check Kf/Kfs at the "
-                    "new fillet geometry."}
+    if not (math.isfinite(d) and d > 0):
+        raise ValueError("Shaft iteration did not converge to a positive finite diameter")
+    out = {"inputs": vars(a),
+           "values": {"Se_MPa": Se, "marin": marin, "d_required_mm": d},
+           "checks": [check("Langer first-cycle yield (n_y)", ny, 1.0)],
+           "note": "Round d up to a standard size, then re-check Kf/Kfs at the "
+                   "new fillet geometry, keyway weakening and deflection/critical speed."}
+    return with_metadata(out, a,
+                         method="DE-Goodman fatigue sizing (Shigley-style), iterating Marin size factor kb on d; first-cycle von Mises yield check at n_y target 1.0",
+                         material_basis=f"Sut={a.Sut} MPa, Sy={a.Sy} MPa as supplied; Marin surface/reliability factors from script tables",
+                         limitations="Screening only; assumes fully reversed/steady decomposition as input, no residual stress, no mean-stress modification beyond DE-Goodman, no fretting/corrosion, excludes keyway/tooth stress concentrations unless in Kf/Kfs; deflection, critical speed, bearing fit and standard diameter must be checked separately.")
 
 
 # ---------------------------------------------------------------- bearing
 def bearing(a):
+    finite(a.rpm, "rpm", minimum=0, inclusive_min=False)
+    finite(a.af, "af", minimum=0, inclusive_min=False)
+    for name in ("Fr", "Fa", "X", "Y"):
+        finite(getattr(a, name), name, minimum=0)
+    if a.P is not None:
+        finite(a.P, "P", minimum=0, inclusive_min=False)
+    if a.C is not None:
+        finite(a.C, "C", minimum=0, inclusive_min=False)
+    if a.hours is not None:
+        finite(a.hours, "hours", minimum=0, inclusive_min=False)
     exp = 3.0 if a.type == "ball" else 10 / 3
     P = a.P if a.P is not None else a.X * a.Fr + a.Y * a.Fa
+    if P <= 0:
+        raise ValueError("Equivalent load P must be > 0")
     P *= a.af  # application factor
     a1 = ISO281_A1[a.reliability]
     out = {"inputs": vars(a), "values": {"P_equiv_N": P, "a1": a1,
@@ -152,12 +244,22 @@ def bearing(a):
         Lreq = a.hours * 60 * a.rpm
         C_req = P * (Lreq / (a1 * 1e6)) ** (1 / exp)
         out["values"]["C_required_N"] = C_req
-    out["method"] = "ISO 281 basic rating life L = a1 (C/P)^p x 1e6 rev"
-    return out
+    return with_metadata(out, a,
+                         method="Basic rating life L10=a1*(C/P)^p*1e6 rev (ISO 281-style textbook implementation); required dynamic rating C_req from target hours",
+                         material_basis="Bearing dynamic rating C and equivalent-load factors X/Y supplied by user/catalog; a1 table in script",
+                         limitations="Screening only; excludes lubrication-film a_ISO, contamination, misalignment, mounting/clearance, thermal derating, variable load/speed duty, static safety, extreme-temperature and speed limits. Verify with supplier catalog; a1 alone is not a modified life rating.")
 
 
 # ---------------------------------------------------------------- spring
 def spring(a):
+    finite(a.d, "d", minimum=0, inclusive_min=False)
+    finite(a.D, "D", minimum=0, inclusive_min=False)
+    finite(a.Na, "Na", minimum=0, inclusive_min=False)
+    finite(a.F, "F", minimum=0, inclusive_min=False)
+    finite(a.ssy_frac, "ssy_frac", minimum=0, maximum=1, inclusive_min=False, inclusive_max=False)
+    finite(a.target, "target", minimum=0, inclusive_min=False)
+    if a.Fsolid is not None:
+        finite(a.Fsolid, "Fsolid", minimum=a.F)
     w = SPRING_WIRE[a.material]
     d, D = a.d, a.D
     C = D / d
@@ -173,39 +275,68 @@ def spring(a):
     if a.Fsolid:
         tau_s = KB * 8 * a.Fsolid * D / (math.pi * d ** 3)
         checks.append(check("solid-height safety", Ssy / tau_s, 1.2))
-    return {"inputs": vars(a),
-            "values": {"C": C, "KB": KB, "Sut_MPa": Sut, "Ssy_MPa": Ssy,
-                       "k_N_per_mm": k, "tau_MPa": tau, "deflection_mm": defl},
-            "checks": checks,
-            "method": "Helical compression, Bergstrasser factor; Sut=A/d^m (Shigley tab. 10-4)"}
+    out = {"inputs": vars(a),
+           "values": {"C": C, "KB": KB, "Sut_MPa": Sut, "Ssy_MPa": Ssy,
+                      "k_N_per_mm": k, "tau_MPa": tau, "deflection_mm": defl},
+           "checks": checks}
+    return with_metadata(out, a,
+                         method="Helical compression spring: Wahl/Bergstrasser curvature factor, static shear; Sut=A/d^m from Shigley-style wire table; Ssy=ssy_frac*Sut",
+                         material_basis=f"wire table '{a.material}' typical Sut constants; preferred/standard wire sizes and supplier permissible stress not included",
+                         limitations="Screening static stress only; no fatigue, surge/resonance, buckling, relaxation, tolerances, shot peening, coating or standard catalog series verification. Solid-height force check uses fixed 1.2 target and is not a complete solid design check.")
 
 
 # ---------------------------------------------------------------- weld
 def weld(a):
+    finite(a.F, "F", minimum=0)
+    finite(a.h, "h", minimum=0, inclusive_min=False)
+    finite(a.L, "L", minimum=0, inclusive_min=False)
+    finite(a.target, "target", minimum=0, inclusive_min=False)
+    if a.F <= 0:
+        raise ValueError("F must be > 0 for primary shear weld check")
+    if a.M is not None:
+        finite(a.M, "M", minimum=0, inclusive_min=False)
+        if a.Iu is None or a.c is None:
+            raise ValueError("Bending requires --Iu (unit 2nd moment, mm^3) and --c (mm)")
+        finite(a.Iu, "Iu", minimum=0, inclusive_min=False)
+        finite(a.c, "c", minimum=0, inclusive_min=False)
+    elif a.Iu is not None or a.c is not None:
+        if a.Iu is not None:
+            finite(a.Iu, "Iu", minimum=0, inclusive_min=False)
+        if a.c is not None:
+            finite(a.c, "c", minimum=0, inclusive_min=False)
     Sut = ELECTRODE_SUT[a.electrode]
     allow = 0.30 * Sut
     throat = 0.707 * a.h
     tau_primary = a.F / (throat * a.L)
     tau = tau_primary
     vals = {"throat_mm": throat, "tau_primary_MPa": tau_primary}
-    if a.M:
+    if a.M is not None:
         # Line-weld section modulus for two parallel lines in bending: Iu = b d^2/2 ... use
         # simple case: weld lines of total length L, depth d (user-supplied Su/unit)
-        if a.Iu is None or a.c is None:
-            sys.exit("bending requires --Iu (unit 2nd moment, mm^3) and --c (mm)")
         I = throat * a.Iu
         tau_b = a.M * a.c / I
         tau = math.hypot(tau_primary, tau_b)
         vals |= {"tau_bending_MPa": tau_b}
     vals["tau_combined_MPa"] = tau
     vals["allowable_MPa"] = allow
-    return {"inputs": vars(a), "values": vals,
-            "checks": [check("weld safety (allow/tau)", allow / tau, a.target)],
-            "method": "Fillet weld on throat; AISC allowable 0.30 Sut(electrode)"}
+    out = {"inputs": vars(a), "values": vals,
+           "checks": [check("weld safety (allow/tau)", allow / tau, a.target)]}
+    return with_metadata(out, a,
+                         method="Elastic fillet-weld screening: throat=0.707h, primary shear F/(throat*L), optional bending M*c/(throat*Iu); allowable 0.30*Sut(electrode)",
+                         material_basis=f"AWS A5.x-style E-electrode tensile strength assumption {a.electrode}={Sut} MPa; NOT a GB/T 5117-2012 / 5118-2012 covered-electrode or GB/T 8110-2020 GMAW solid-wire grade",
+                         limitations="Screening textbook/AWS-style elastic weld check only; not a GB/T-recognized weld-design appraisal. Excludes weld fatigue, residual stress, distortion, HAZ/parent-metal, joint penetration, fit-up, multi-axial interaction, WPS/PQR, welder qualification and inspection. A GB/T project must be NOT VERIFIED and escalated to a qualified engineer.")
 
 
 # ---------------------------------------------------------------- gear
 def gear(a):
+    finite(a.module, "module", minimum=0, inclusive_min=False)
+    if not isinstance(a.N, int) or a.N < 12 or a.N > 400:
+        raise ValueError("N must be an integer in the validated Lewis table range [12, 400]")
+    finite(a.F, "F", minimum=0, inclusive_min=False)
+    finite(a.T, "T", minimum=0, inclusive_min=False)
+    finite(a.rpm, "rpm", minimum=0)
+    finite(a.Sy, "Sy", minimum=0, inclusive_min=False)
+    finite(a.target, "target", minimum=0, inclusive_min=False)
     d = a.module * a.N
     Wt = 2 * a.T / d
     V = math.pi * d * a.rpm / 60000  # m/s
@@ -214,14 +345,16 @@ def gear(a):
           "ground": math.sqrt((5.56 + math.sqrt(V)) / 5.56)}[a.profile]
     Y = interp(LEWIS_Y_20DEG, a.N)
     sigma = Kv * Wt / (a.F * a.module * Y)
-    return {"inputs": vars(a),
-            "values": {"pitch_dia_mm": d, "Wt_N": Wt, "V_m_s": V, "Kv": Kv,
-                       "Y": Y, "sigma_bending_MPa": sigma},
-            "checks": [check("Lewis bending safety (Sy/sigma)", a.Sy / sigma, a.target),
-                       check("face width 3p<=F<=5p (lower)", a.F, 3 * math.pi * a.module),
-                       check("face width (upper)", a.F, 5 * math.pi * a.module, False)],
-            "method": "Lewis equation with Barth velocity factor (screening only; "
-                      "use AGMA 2001 / ISO 6336 for final design)"}
+    out = {"inputs": vars(a),
+           "values": {"pitch_dia_mm": d, "Wt_N": Wt, "V_m_s": V, "Kv": Kv,
+                      "Y": Y, "sigma_bending_MPa": sigma},
+           "checks": [check("Lewis bending safety (Sy/sigma)", a.Sy / sigma, a.target),
+                      check("face width 3p<=F<=5p (lower)", a.F, 3 * math.pi * a.module),
+                      check("face width (upper)", a.F, 5 * math.pi * a.module, False)]}
+    return with_metadata(out, a,
+                         method="Lewis bending with Barth velocity factor (screening only). Final rating requires GB/T 3480 / ISO 6336 (or contract-specified gear code) by a qualified designer",
+                         material_basis=f"Sy={a.Sy} MPa supplied; Lewis form factor Y table for 20-deg full-depth teeth; no hardness/contact stress data",
+                         limitations="Screening only; no contact/pitting, wear, scoring, scuffing, bending fatigue, load distribution, dynamic/overload factors, lubrication, gear accuracy, heat treatment, rim thickness, or helical overlap. Lewis PASS does not close gear design.")
 
 
 # ---------------------------------------------------------------- CLI
@@ -303,11 +436,16 @@ def main():
     g.add_argument("--target", type=float, default=2.0)
     g.set_defaults(fn=gear)
 
+    for q in (b, s, br, sp, w, g):
+        q.add_argument("--project-code", dest="project_code", default="screening",
+                       help="Project design code; only 'screening' is accepted by this textbook screening tool. Any other value returns NOT VERIFIED (e.g. GB/T, ISO, ASME).")
+
     a = p.parse_args()
     fn = a.fn
     del a.fn, a.cmd
     res = fn(a)
-    print(json.dumps(res, indent=2, default=lambda x: round(x, 4) if isinstance(x, float) else str(x)))
+    print(json.dumps(res, indent=2, allow_nan=False,
+                     default=lambda x: round(x, 4) if isinstance(x, float) else str(x)))
 
 
 if __name__ == "__main__":

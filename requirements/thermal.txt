@@ -1,0 +1,2 @@
+-r core.txt
+CoolProp>=6.6
