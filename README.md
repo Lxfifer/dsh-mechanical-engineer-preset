@@ -301,7 +301,7 @@ servers:
 | 仓库完整性 `validate_repo.py` | `python scripts/validate_repo.py` | 必需文件、技能清单与 frontmatter、requirements 组、安装器安全静态检查、包版本与发布说明一致性 | 不联网，不验证第三方代码质量或计算正确性 |
 | 回归测试 `tests/test_calculators.py` 与 `tests/test_repo.py` | `python -m unittest discover -s tests -v` | 6 个加固计算脚本的输入边界、状态元数据、`--project-code` 拒绝行为、UTF-8 输出、FEA 参数预检、仓库校验器与 doctor JSON | 非工程精度认证，不含商业 CAD/MCP 联调 |
 
-仓库附带 `.github/workflows/ci.yml`：在 Ubuntu 与 Windows 上分别用 Python 3.10 / 3.11 / 3.12 安装 `requirements/core.txt`，运行校验器、22 个单元测试与 doctor。CI 是**离线计算/清单级**回归，不启动 SolidWorks、AutoCAD 或 MCP；商业 CAD 的真实行为仍需按本节实测记录和各自 MCP 自检验证。
+仓库附带 `.github/workflows/ci.yml`：在 Ubuntu 与 Windows 上分别用 Python 3.10 / 3.11 / 3.12 安装 `requirements/thermal.txt`（含 `core` 与 pipe 测试所需的 CoolProp），运行校验器、22 个单元测试与 doctor。CI 是**离线计算/清单级**回归，不启动 SolidWorks、AutoCAD 或 MCP；商业 CAD 的真实行为仍需按本节实测记录和各自 MCP 自检验证。
 
 ## 使用示例
 
@@ -325,7 +325,7 @@ servers:
 - **安装器验证**：Windows PowerShell（`powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`）在临时目录验证 CheckOnly、安装 14/14、重复安装备份 14 个旧目录；Git Bash 下 `scripts/install.sh` 通过 `bash -n`，以 `--python /c/python/python.exe` 验证 CheckOnly 与临时目录安装 14/14、重复安装备份 14。没有在作者电脑上实际运行 `-InstallDeps` 全组安装（依赖包已分别验证可导入），请首次运行时以安装器输出为准。
 - **v1.1.0 兼容性补丁**：以下 6 个上游计算类技能做了输入校验、状态元数据、数值边界与 UTF-8 输出加固：`machine-element-sizing`、`tolerance-stackup`、`material-selection`、`quick-fea`、`thermal-fluids-calc`、`engineering-calc-report`（其中 `calc_template.py` 还加了 import 无副作用与 `--out-dir`）。其余 7 个上游技能内容与上游一致。自研总控技能新增 `references/software-verification.md` 并更新 `G0–G6` 表述、版本说明与标准边界。详见 `THIRD_PARTY_NOTICES.md`。
 - **上游归档**：BaratiLab/mechanical-engineering-skills 的 `main` 为 commit `119b1a946e2ea43784f5d045057b59757a1a7dd1`（2026-11-03）；上游 MIT 许可证见 `third_party/mechanical-engineering-skills-LICENSE.txt`。
-- **未验证 / 已知限制**：DSH 动态工具在某些会话可能受 `auto-review: the pending native tool schema is missing or ambiguous` 影响；复杂 SolidWorks 装配/出图/运动/仿真、其他版本 SolidWorks/AutoCAD 兼容性、全部 GB/T 条款的年号/原文现行性未逐一核验；AutoCAD MCP 没有 GB/T 模板；CI 首次远端运行结果以 GitHub Actions 页面为准。使用前请自己复测。
+- **未验证 / 已知限制**：DSH 动态工具在某些会话可能受 `auto-review: the pending native tool schema is missing or ambiguous` 影响；复杂 SolidWorks 装配/出图/运动/仿真、其他版本 SolidWorks/AutoCAD 兼容性、全部 GB/T 条款的年号/原文现行性未逐一核验；AutoCAD MCP 没有 GB/T 模板；CI 覆盖 Linux/Windows 与 Python 3.10–3.12 的 thermal+core 环境，首次运行结果与后续状态以 GitHub Actions 页面为准。使用前请自己复测。
 
 ## 标准与安全边界
 

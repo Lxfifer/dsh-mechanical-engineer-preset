@@ -16,7 +16,7 @@
   - `AGENTS.md.example`：项目级 CAD 版本、单位、标准轨道、材料库、安全关键等级与禁止自动执行操作模板。
 - **回归测试与 CI**
   - `tests/test_calculators.py`（20 项）与 `tests/test_repo.py`（2 项）：输入边界、状态元数据、`--project-code` 拒绝非 screening 项目标准、UTF-8 输出、import 无副作用、FEA 网格前参数预检、仓库校验器与 doctor JSON。
-  - `.github/workflows/ci.yml`：Ubuntu + Windows × Python 3.10/3.11/3.12，离线安装 `requirements/core.txt` 后运行校验器、全部单测与 doctor；不启动商业 CAD/MCP。
+  - `.github/workflows/ci.yml`：Ubuntu + Windows × Python 3.10/3.11/3.12，离线安装 `requirements/thermal.txt`（含 core 与 CoolProp）后运行校验器、全部单测与 doctor；不启动商业 CAD/MCP。
   - `.gitignore` 排除缓存、venv 与临时产物。
 
 ### 变更与修复
